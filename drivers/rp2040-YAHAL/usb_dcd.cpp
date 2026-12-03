@@ -22,39 +22,39 @@ using namespace _RESETS_;
 
 usb_dcd::usb_dcd() : _new_addr(0), _should_set_address(false) {
     // Reset usb controller
-    RESETS_SET.RESET.usbctrl <<= 1;
-    RESETS_CLR.RESET.usbctrl <<= 1;
+    RESETS_SET.RESET.usbctrl.write(1);
+    RESETS_CLR.RESET.usbctrl.write(1);
     while (!RESETS.RESET_DONE.usbctrl);
 
     // Clear any previous state in dpram just in case
     memset(&USBCTRL_DPRAM, 0, 4096);
 
     // Mux the controller to the onboard usb phy
-    USBCTRL_REGS_SET.USB_MUXING.SOFTCON <<= 1;
-    USBCTRL_REGS_SET.USB_MUXING.TO_PHY <<= 1;
+    USBCTRL_REGS_SET.USB_MUXING.SOFTCON.write(1);
+    USBCTRL_REGS_SET.USB_MUXING.TO_PHY.write(1);
 
     // Force VBUS detect so the device thinks it is plugged into a host
-    USBCTRL_REGS_SET.USB_PWR.VBUS_DETECT_OVERRIDE_EN <<= 1;
-    USBCTRL_REGS_SET.USB_PWR.VBUS_DETECT <<= 1;
+    USBCTRL_REGS_SET.USB_PWR.VBUS_DETECT_OVERRIDE_EN.write(1);
+    USBCTRL_REGS_SET.USB_PWR.VBUS_DETECT.write(1);
 
     // Enable the USB controller in device mode.
-    USBCTRL_REGS_SET.MAIN_CTRL.CONTROLLER_EN <<= 1;
+    USBCTRL_REGS_SET.MAIN_CTRL.CONTROLLER_EN.write(1);
 
     // Enable an interrupt per EP0 transaction
-    USBCTRL_REGS_CLR.SIE_CTRL.EP0_DOUBLE_BUF <<= 1;
-    USBCTRL_REGS_SET.SIE_CTRL.EP0_INT_1BUF <<= 1;
+    USBCTRL_REGS_CLR.SIE_CTRL.EP0_DOUBLE_BUF.write(1);
+    USBCTRL_REGS_SET.SIE_CTRL.EP0_INT_1BUF.write(1);
 
     // Enable interrupts ...
     // ... when a setup packet is received
     // ... when the bus is reset, and
     // ... when a buffer is done,
-    USBCTRL_REGS_SET.INTE.SETUP_REQ     <<= 1;
-    USBCTRL_REGS_SET.INTE.BUS_RESET     <<= 1;
-    USBCTRL_REGS_SET.INTE.BUFF_STATUS   <<= 1;
+    USBCTRL_REGS_SET.INTE.SETUP_REQ.write(1);
+    USBCTRL_REGS_SET.INTE.BUS_RESET.write(1);
+    USBCTRL_REGS_SET.INTE.BUFF_STATUS.write(1);
 }
 
 void usb_dcd::pullup_enable(bool e) {
-    USBCTRL_REGS_SET.SIE_CTRL.PULLUP_EN <<= e;
+    USBCTRL_REGS_SET.SIE_CTRL.PULLUP_EN.write(e);
 }
 
 void usb_dcd::irq_enable(bool e) {

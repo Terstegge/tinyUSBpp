@@ -69,7 +69,7 @@ public:
 private:
     usb_dcd();
 
-    usb_endpoint_rp2040 * _endpoints[16][2] {0};
+    usb_endpoint_rp2040 * _endpoints[16][2] {nullptr};
 
     uint8_t             _new_addr;
     bool                _should_set_address;

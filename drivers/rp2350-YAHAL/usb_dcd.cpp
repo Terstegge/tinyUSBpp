@@ -26,40 +26,40 @@ usb_dcd::usb_dcd()
   _new_addr(0), _should_set_address(false)
 {
     // Reset usb controller
-    RESETS_CLR.RESET.USBCTRL <<= 1;
+    RESETS_CLR.RESET.USBCTRL.write(1);
     while (!RESETS.RESET_DONE.USBCTRL);
 
     // Clear any previous state in dpram just in case
     memset(&USB_DPRAM, 0, 4096);
 
     // Mux the controller to the onboard usb phy
-    USB_SET.USB_MUXING.SOFTCON <<= 1;
-    USB_SET.USB_MUXING.TO_PHY <<= 1;
+    USB_SET.USB_MUXING.SOFTCON.write(1);
+    USB_SET.USB_MUXING.TO_PHY.write(1);
 
     // Force VBUS detect so the device thinks it is plugged into a host
-    USB_SET.USB_PWR.VBUS_DETECT_OVERRIDE_EN <<= 1;
-    USB_SET.USB_PWR.VBUS_DETECT <<= 1;
+    USB_SET.USB_PWR.VBUS_DETECT_OVERRIDE_EN.write(1);
+    USB_SET.USB_PWR.VBUS_DETECT.write(1);
 
     // Enable the USB controller in device mode and
     // disable the physical isolation (new for RP2350)
-    USB_SET.MAIN_CTRL.CONTROLLER_EN <<= 1;
-    USB_CLR.MAIN_CTRL.PHY_ISO <<= 1;
+    USB_SET.MAIN_CTRL.CONTROLLER_EN.write(1);
+    USB_CLR.MAIN_CTRL.PHY_ISO.write(1);
 
     // Enable an interrupt per EP0 transaction
-    USB_CLR.SIE_CTRL.EP0_DOUBLE_BUF <<= 1;
-    USB_SET.SIE_CTRL.EP0_INT_1BUF <<= 1;
+    USB_CLR.SIE_CTRL.EP0_DOUBLE_BUF.write(1);
+    USB_SET.SIE_CTRL.EP0_INT_1BUF.write(1);
 
     // Enable interrupts ...
     // ... when a setup packet is received
     // ... when the bus is reset, and
     // ... when a buffer is done,
-    USB_SET.INTE.SETUP_REQ     <<= 1;
-    USB_SET.INTE.BUS_RESET     <<= 1;
-    USB_SET.INTE.BUFF_STATUS   <<= 1;
+    USB_SET.INTE.SETUP_REQ.write(1);
+    USB_SET.INTE.BUS_RESET.write(1);
+    USB_SET.INTE.BUFF_STATUS.write(1);
 }
 
 void usb_dcd::pullup_enable(bool e) {
-    USB.SIE_CTRL.PULLUP_EN = e;
+    USB_SET.SIE_CTRL.PULLUP_EN.write(e);
 }
 
 void usb_dcd::irq_enable(bool e) {
