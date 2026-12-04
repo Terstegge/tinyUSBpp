@@ -28,6 +28,12 @@ usb_endpoint_rp2040::usb_endpoint_rp2040(uint8_t  addr,
                                          usb_interface * interface)
         : usb_endpoint(addr, transfer_type, packet_size, interval, interface)
 {
+    // Initialize critical section
+    if (!_cs_initialized) {
+        critical_section_init(&_cs);
+        _cs_initialized = true;
+    }
+
     // Align packet size to multiples of 64 byte
     if (packet_size & 0x3f) packet_size += 64;
     packet_size &= 0xffc0;
@@ -86,10 +92,12 @@ void usb_endpoint_rp2040::_process_buffer() {
 
 void usb_endpoint_rp2040::enable_endpoint(bool b) {
     TUPP_LOG(LOG_INFO, "Endpoint 0x%x enabled: %b", descriptor.bEndpointAddress, b);
-    if (b) {
-        *_endp_ctrl |=  EP_CTRL_ENABLE_BITS;
-    } else {
-        *_endp_ctrl &= ~EP_CTRL_ENABLE_BITS;
+    if (_endp_ctrl) {
+        if (b) {
+            *_endp_ctrl |=  EP_CTRL_ENABLE_BITS;
+        } else {
+            *_endp_ctrl &= ~EP_CTRL_ENABLE_BITS;
+        }
     }
 }
 

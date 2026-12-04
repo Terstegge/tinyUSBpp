@@ -87,7 +87,7 @@ int main() {
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
 
     // RAM area for our drive
-    uint8_t ram_drive[BLOCK_COUNT][BLOCK_SIZE] {0};
+    static uint8_t ram_drive[BLOCK_COUNT][BLOCK_SIZE] {0};
     memcpy(ram_drive, image, sizeof image);
 
     // Set callback handlers

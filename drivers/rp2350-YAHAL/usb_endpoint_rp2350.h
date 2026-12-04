@@ -19,6 +19,8 @@
 
 class usb_interface;
 #define PICO_RP2350 1
+
+#include "task.h"
 #include "usb_endpoint.h"
 #include "RP2350.h"
 
@@ -39,6 +41,9 @@ public:
     bool is_stalled() const override;
 
     void send_NAK(bool b) override;
+
+    void lock_endpoint()   override { task::enterGlobalCritical(); }
+    void unlock_endpoint() override { task::leaveGlobalCritical(); }
 
 private:
     usb_endpoint_rp2350(uint8_t  addr,

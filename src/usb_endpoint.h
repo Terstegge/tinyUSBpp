@@ -95,8 +95,8 @@ public:
     virtual bool is_stalled() const = 0;
 
     // Lock or Unlock this endpoint
-    virtual void lock_endpoint()   { }
-    virtual void unlock_endpoint() { }
+    virtual void lock_endpoint() = 0;
+    virtual void unlock_endpoint() = 0;
 
 protected:
     // The endpoint CTOR is only accessible from the

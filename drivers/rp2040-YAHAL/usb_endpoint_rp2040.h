@@ -19,7 +19,7 @@
 
 class usb_interface;
 
-#include "irq_safe_lock.h"
+#include "task.h"
 #include "usb_endpoint.h"
 #include "RP2040.h"
 
@@ -41,8 +41,8 @@ public:
 
     void send_NAK(bool b) override;
 
-    void lock_endpoint()   override { _lock.lock();   }
-    void unlock_endpoint() override { _lock.unlock(); }
+    void lock_endpoint()   override { task::enterGlobalCritical(); }
+    void unlock_endpoint() override { task::leaveGlobalCritical(); }
 
 private:
     usb_endpoint_rp2040(uint8_t  addr,
@@ -52,8 +52,6 @@ private:
                         usb_interface * interface = nullptr);
 
     void _process_buffer();
-
-    irq_safe_lock         _lock;
 
     EP_CONTROL_t *        _endp_ctrl;
     EP_BUFFER_CONTROL_t * _buff_ctrl;

@@ -22,7 +22,7 @@
 #include "usb_interface.h"
 
 extern "C" {
-void isr_irq5(void);
+void isr_usbctrl(void);
 };
 
 class usb_dcd : public usb_dcd_interface {

@@ -120,14 +120,14 @@ extern "C" {
 void USBCTRL_IRQ_Handler(void) {
     // Setup packet received
     if (USB.INTS.SETUP_REQ) {
-        USB_CLR.SIE_STATUS.SETUP_REC = 1;
+        USB_CLR.SIE_STATUS.SETUP_REC.write(1);
         if (usb_dcd::inst().setup_handler) {
             usb_dcd::inst().setup_handler((TUPP::setup_packet_t *)&USB_DPRAM);
         }
     }
     // Bus is reset
     if (USB.INTS.BUS_RESET) {
-        USB_CLR.SIE_STATUS.BUS_RESET = 1;
+        USB_CLR.SIE_STATUS.BUS_RESET.write(1);
         if (usb_dcd::inst().bus_reset_handler) {
             usb_dcd::inst().bus_reset_handler();
         }
@@ -135,17 +135,14 @@ void USBCTRL_IRQ_Handler(void) {
     // Buffer status, one or more buffers have completed
     if (USB.INTS.BUFF_STATUS) {
         uint32_t buffs = USB.BUFF_STATUS;
-        uint32_t bit = 1;
-        for(uint32_t i=0; buffs && (i < 32); ++i) {
-            if (buffs & bit) {
-                // Clear bits
+        auto & endpoints = usb_dcd::inst()._endpoints[0];
+        while (buffs) {
+            uint32_t i = __builtin_ctz(buffs);
+            uint32_t bit = 1u << i;
                 USB_CLR.BUFF_STATUS = bit;
                 buffs ^= bit;
-                // Call internal handler
-                auto ep = usb_dcd::inst()._endpoints[i>>1][!(i&1)];
+            auto ep = endpoints[i ^ 1];
                 if (ep) ep->_process_buffer();
-            }
-            bit <<= 1;
         }
     }
 }

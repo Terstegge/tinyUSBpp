@@ -59,7 +59,11 @@ usb_dcd::usb_dcd() : _new_addr(0), _should_set_address(false)
 }
 
 void usb_dcd::pullup_enable(bool e) {
+    if (e) {
     usb_hw_set->sie_ctrl = USB_SIE_CTRL_PULLUP_EN_BITS;
+    } else {
+        usb_hw_clear->sie_ctrl = USB_SIE_CTRL_PULLUP_EN_BITS;
+    }
 }
 
 void usb_dcd::irq_enable(bool e) {
