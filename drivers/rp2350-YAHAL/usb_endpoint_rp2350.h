@@ -20,7 +20,7 @@
 #include "usb_endpoint.h"
 #include "RP2350.h"
 using namespace TUPP;
-using namespace _USBCTRL_DPRAM_;
+using namespace _USB_DPRAM_;
 class usb_interface;
 class usb_dcd;
 
