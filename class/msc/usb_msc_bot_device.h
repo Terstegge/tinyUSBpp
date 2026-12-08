@@ -64,6 +64,15 @@ public:
 
 private:
 
+    void _consume_out_buffer() {
+        _controller.enter_critical();
+        _buffer_out_len = 0;
+        _ep_out->send_NAK(false);
+        _controller.leave_critical();
+    }
+
+    usb_device_controller & _controller;
+
     // Set sense keys depending on command success
     void scsi_success();
     void scsi_fail(SCSI::sense_key_t key, uint8_t code, uint8_t qualifier);
@@ -85,10 +94,10 @@ private:
 
     uint8_t                     _max_lun {0};
 
-    state_t                     _state;
+    volatile state_t            _state;
     MSC::csw_t                  _csw {};
 
-    bool                        _device_ready {true};
+    volatile bool               _device_ready {true};
 
     // Internal data buffers
     volatile uint16_t           _buffer_out_len {0};

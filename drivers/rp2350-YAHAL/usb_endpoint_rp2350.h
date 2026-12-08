@@ -17,14 +17,12 @@
 #ifndef TUPP_USB_ENDPOINT_RP2350_H
 #define TUPP_USB_ENDPOINT_RP2350_H
 
-class usb_interface;
-#define PICO_RP2350 1
-
-#include "task.h"
 #include "usb_endpoint.h"
 #include "RP2350.h"
-
-using namespace _USB_DPRAM_;
+using namespace TUPP;
+using namespace _USBCTRL_DPRAM_;
+class usb_interface;
+class usb_dcd;
 
 extern "C" {
 void USBCTRL_IRQ_Handler(void);
@@ -33,7 +31,7 @@ void USBCTRL_IRQ_Handler(void);
 class usb_endpoint_rp2350 : public usb_endpoint {
 public:
     friend class usb_dcd;
-    friend void USBCTRL_IRQ_Handler(void);
+    friend void USBCTRL_IRQ_Handler();
 
     void enable_endpoint(bool b) override;
 
@@ -42,17 +40,17 @@ public:
 
     void send_NAK(bool b) override;
 
-    void lock_endpoint()   override { task::enterGlobalCritical(); }
-    void unlock_endpoint() override { task::leaveGlobalCritical(); }
-
 private:
-    usb_endpoint_rp2350(uint8_t  addr,
-                        TUPP::ep_attributes_t  type,
+    usb_endpoint_rp2350(usb_dcd & dcd,
+                        uint8_t  addr,
+                        ep_attributes_t  type,
                         uint16_t packet_size = 64,
                         uint8_t  interval    = 0,
                         usb_interface * interface = nullptr);
 
     void _process_buffer();
+
+    usb_dcd &             _dcd;
 
     EP_CONTROL_t *        _endp_ctrl;
     EP_BUFFER_CONTROL_t * _buff_ctrl;

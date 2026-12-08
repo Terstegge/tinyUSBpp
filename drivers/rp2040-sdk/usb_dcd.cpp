@@ -26,6 +26,12 @@
 
 usb_dcd::usb_dcd() : _new_addr(0), _should_set_address(false)
 {
+    // Initialize critical section
+    if (!_cs_initialized) {
+        critical_section_init(&_cs);
+        _cs_initialized = true;
+    }
+
     // Reset usb controller
     reset_block(RESETS_RESET_USBCTRL_BITS);
     unreset_block_wait(RESETS_RESET_USBCTRL_BITS);
@@ -58,7 +64,11 @@ usb_dcd::usb_dcd() : _new_addr(0), _should_set_address(false)
 }
 
 void usb_dcd::pullup_enable(bool e) {
-    usb_hw_set->sie_ctrl = USB_SIE_CTRL_PULLUP_EN_BITS;
+    if (e) {
+        usb_hw_set->sie_ctrl = USB_SIE_CTRL_PULLUP_EN_BITS;
+    } else {
+        usb_hw_clear->sie_ctrl = USB_SIE_CTRL_PULLUP_EN_BITS;
+    }
 }
 
 void usb_dcd::irq_enable(bool e) {
@@ -90,7 +100,7 @@ usb_endpoint * usb_dcd::create_endpoint(
         uint16_t packet_size,
         uint8_t interval,
         usb_interface * interface) {
-    return new usb_endpoint_rp2040(addr, type, packet_size, interval, interface);
+    return new usb_endpoint_rp2040(*this, addr, type, packet_size, interval, interface);
 }
 
 usb_endpoint * usb_dcd::create_endpoint(
@@ -103,7 +113,7 @@ usb_endpoint * usb_dcd::create_endpoint(
     for (uint8_t i = 0; i < 16; ++i) {
         if (!_endpoints[i][dir]) {
             uint8_t addr = i | (dir << 7);
-            return new usb_endpoint_rp2040(addr, type, packet_size, interval, interface);
+            return new usb_endpoint_rp2040(*this, addr, type, packet_size, interval, interface);
         }
     }
     assert(!"No free endpoints");

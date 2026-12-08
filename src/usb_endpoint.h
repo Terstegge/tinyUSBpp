@@ -22,8 +22,10 @@
 #include <cstdint>
 #include <functional>
 
+#include "usb_dcd_interface.h"
 #include "usb_structs.h"
 #include "usb_config.h"
+using namespace TUPP;
 
 class usb_interface;
 
@@ -34,25 +36,25 @@ public:
     usb_endpoint & operator= (const usb_endpoint &) = delete;
 
     // Methods to set the descriptor elements
-    inline void set_bEndpointAddress(uint8_t n) {
+    void set_bEndpointAddress(uint8_t n) {
         _descriptor.bEndpointAddress = n;
     }
-    inline void set_bmAttributes(TUPP::ep_attributes_t n) {
+    void set_bmAttributes(ep_attributes_t n) {
         _descriptor.bmAttributes = n;
     }
-    inline void set_wMaxPacketSize(uint16_t n) {
+    void set_wMaxPacketSize(uint16_t n) {
         _descriptor.wMaxPacketSize = n;
     }
-    inline void set_bInterval(uint8_t n) {
+    void set_bInterval(uint8_t n) {
         _descriptor.bInterval = n;
     }
 
     // Return true if this endpoint is an IN-endpoint
-    inline bool is_IN() const {
+    bool is_IN() const {
         return descriptor.bEndpointAddress & 0x80;
     }
     // Return true if this endpoint is in a transaction
-    inline bool is_active() const {
+    bool is_active() const {
         return _active;
     }
     // Send ZLP (Zero-Length Packet) with DATA1 pid
@@ -94,16 +96,13 @@ public:
     // Get the STALLed status
     virtual bool is_stalled() const = 0;
 
-    // Lock or Unlock this endpoint
-    virtual void lock_endpoint() = 0;
-    virtual void unlock_endpoint() = 0;
-
 protected:
     // The endpoint CTOR is only accessible from the
     // derived implementations of this class
     usb_endpoint(
-            uint8_t  addr,
-            TUPP::ep_attributes_t  transfer_type,
+            usb_dcd_interface & dcd,
+            uint8_t addr,
+            ep_attributes_t  transfer_type,
             uint16_t packet_size = TUPP_DEFAULT_PAKET_SIZE,
             uint8_t  interval    = TUPP_DEFAULT_POLL_INTERVAL,
             usb_interface * interface = nullptr);
@@ -112,6 +111,8 @@ protected:
     void handle_buffer_out(uint16_t len);
 
     virtual void trigger_transfer(uint16_t len) = 0;
+
+    usb_dcd_interface & _dcd;
 
     // PID used for next transfer
     uint8_t         _next_pid {0};

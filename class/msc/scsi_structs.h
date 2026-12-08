@@ -264,7 +264,7 @@ namespace SCSI {
         uint32_t    logical_block_address {0};
         uint32_t    block_length {0};
     };
-    static_assert(sizeof(read_capacity_10_t) == 10);
+    static_assert(sizeof(read_capacity_10_response_t) == 8);
 
     // READ FORMAT CAPACITY
     ///////////////////////
@@ -286,7 +286,7 @@ namespace SCSI {
         uint8_t     reserved2 {0};
         uint16_t    block_size_u16 {0};
     };
-    static_assert(sizeof(read_format_capacity_t) == 10);
+    static_assert(sizeof(read_format_capacity_10_response_t) == 12);
 
     // READ 10
     //////////

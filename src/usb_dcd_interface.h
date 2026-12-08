@@ -63,6 +63,11 @@ public:
 
     virtual usb_endpoint * addr_to_ep(uint8_t addr) = 0;
 
+    // Plaform-specific implementation for critical sections.
+    // Has to support re-entrant / nested operations!
+    virtual void enter_critical() = 0;
+    virtual void leave_critical() = 0;
+
 protected:
     virtual ~usb_dcd_interface() = default;
 };

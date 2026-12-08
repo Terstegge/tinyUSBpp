@@ -16,6 +16,7 @@
 // requests are handled within this class, the device/interface/
 // endpoint-specific requests will be forwarded to the correct
 // destination.
+//
 #include <cstring>
 #include <cassert>
 
@@ -37,13 +38,13 @@ using enum TUPP::ep_attributes_t;
 using enum TUPP::direction_t;
 using enum usb_log::log_level;
 
-usb_device_controller::usb_device_controller(usb_dcd_interface & driver, usb_device & device)
-    : active_configuration(_active_configuration), _driver(driver), _device(device)
+usb_device_controller::usb_device_controller(usb_dcd_interface & dcd, usb_device & device)
+    : active_configuration(_active_configuration), _dcd(dcd), _device(device)
 {
     TUPP_LOG(LOG_DEBUG, "usb_device_controller() @%x", this);
     // Create standard endpoints with address 0
-    _ep0_in  = _driver.create_endpoint(0x80, TRANS_CONTROL);
-    _ep0_out = _driver.create_endpoint(0x00, TRANS_CONTROL);
+    _ep0_in  = _dcd.create_endpoint(0x80, TRANS_CONTROL);
+    _ep0_out = _dcd.create_endpoint(0x00, TRANS_CONTROL);
     // The data handlers for EP0
     _ep0_in->data_handler = [&](uint8_t *, uint16_t len) {
         // Prepare to receive status stage from host
@@ -62,25 +63,23 @@ usb_device_controller::usb_device_controller(usb_dcd_interface & driver, usb_dev
     };
 
     // Handler for USB bus reset
-    _driver.bus_reset_handler = [&]() {
+    _dcd.bus_reset_handler = [&]() {
         TUPP_LOG(LOG_INFO, "USB Bus Reset");
-        // Reset the USB address
-        _driver.reset_address();
-        // Deactivate configuration, if existing
-        if (_active_configuration) {
-            auto conf = _device.find_configuration(_active_configuration);
+        enter_critical();
+        _dcd.reset_address();
+        uint8_t prev_conf = _active_configuration;
+        if (prev_conf) {
+            auto conf = _device.find_configuration(prev_conf);
             if (conf) {
                 conf->activate_endpoints(false);
-            } else{
-                TUPP_LOG(LOG_WARNING, "Could not deactivate configuration %d",
-                         _active_configuration);
             }
         }
         _active_configuration = 0;
+        leave_critical();
     };
 
     // Handler for setup requests
-    _driver.setup_handler = [&](TUPP::setup_packet_t *pkt) {
+    _dcd.setup_handler = [&](TUPP::setup_packet_t *pkt) {
         TUPP_LOG(LOG_DEBUG, "setup_handler()");
         // Reset EP0
         _ep0_in->reset();
@@ -137,7 +136,7 @@ usb_device_controller::usb_device_controller(usb_dcd_interface & driver, usb_dev
         }
     };
     // Start DCD by enabling interrupts
-    _driver.irq_enable(true);
+    _dcd.irq_enable(true);
 }
 
 bool usb_device_controller::forward_request(setup_packet_t * pkt) const {
@@ -161,7 +160,7 @@ bool usb_device_controller::forward_request(setup_packet_t * pkt) const {
             break;
         }
         case REC_ENDPOINT: {
-            auto ep = _driver.addr_to_ep(pkt->wIndex & 0xff);
+            auto ep = _dcd.addr_to_ep(pkt->wIndex & 0xff);
             if (ep && ep->setup_handler) {
                 ep->setup_handler(pkt);
                 return true;
@@ -182,7 +181,7 @@ void usb_device_controller::handle_set_address(setup_packet_t * pkt) {
     assert(pkt->recipient == REC_DEVICE);
     assert(pkt->wIndex  == 0);
     assert(pkt->wLength == 0);
-    _driver.set_address(pkt->wValue & 0xff);
+    _dcd.set_address(pkt->wValue & 0xff);
     // Status stage
     _ep0_in->send_zlp_data1();
 }
@@ -209,7 +208,8 @@ void usb_device_controller::handle_get_descriptor(setup_packet_t * pkt) {
                      pkt->wLength);
             // Sometimes the host wants to get only a fraction of
             // the descriptor (on a MACbook len=8).
-            // So no strict check with assert(_device.descriptor.bLength <= pkt->wLength);
+            // So no strict check with:
+            // assert(_device.descriptor.bLength <= pkt->wLength);
             uint16_t len = _device.descriptor.bLength;
             if (pkt->wLength < len) len = pkt->wLength;
             _ep0_in->start_transfer((uint8_t *) &_device.descriptor, len);
@@ -389,7 +389,7 @@ void usb_device_controller::handle_synch_frame(setup_packet_t *pkt) {
     assert(pkt->recipient == REC_ENDPOINT);
     uint8_t addr = pkt->wIndex & 0xff;
     // Find endpoint and forward request
-    auto ep = _driver.addr_to_ep(addr);
+    auto ep = _dcd.addr_to_ep(addr);
     if (ep) {
         if (ep->setup_handler) {
             ep->setup_handler(pkt);
@@ -424,7 +424,7 @@ void usb_device_controller::handle_get_status(setup_packet_t * pkt) {
             break;
         }
         case REC_ENDPOINT: {
-            auto ep = _driver.addr_to_ep(pkt->wIndex);
+            auto ep = _dcd.addr_to_ep(pkt->wIndex);
             if (ep) {
                 data = ep->is_stalled() ? 1 : 0;
             } else {
@@ -456,7 +456,7 @@ void usb_device_controller::handle_clear_feature(setup_packet_t *pkt) {
         case REC_ENDPOINT: {
             if (pkt->wValue == 0) {
                 TUPP_LOG(LOG_INFO, "Set feature: EP 0x%x stall off", pkt->wIndex);
-                auto ep = _driver.addr_to_ep(pkt->wIndex);
+                auto ep = _dcd.addr_to_ep(pkt->wIndex);
                 if (ep) ep->send_stall(false);
             } else {
                 TUPP_LOG(LOG_WARNING, "Unknown CLEAR FEATURE id: %d", pkt->wValue);
@@ -487,7 +487,7 @@ void usb_device_controller::handle_set_feature(setup_packet_t *pkt) {
         case REC_ENDPOINT: {
             if (pkt->wValue == 0) {
                 TUPP_LOG(LOG_INFO, "Set feature: EP 0x%x stall on", pkt->wIndex);
-                auto ep = _driver.addr_to_ep(pkt->wIndex);
+                auto ep = _dcd.addr_to_ep(pkt->wIndex);
                 if (ep) ep->send_stall(true);
             } else {
                 TUPP_LOG(LOG_WARNING, "Unknown SET FEATURE id: %d", pkt->wValue);

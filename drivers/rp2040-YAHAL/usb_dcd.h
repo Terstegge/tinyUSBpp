@@ -17,6 +17,7 @@
 #ifndef TUPP_USB_DCD_H
 #define TUPP_USB_DCD_H
 
+#include "task.h"
 #include "usb_dcd_interface.h"
 #include "usb_endpoint_rp2040.h"
 #include "usb_interface.h"
@@ -62,18 +63,20 @@ public:
 
     void check_address();
 
-    inline usb_endpoint * addr_to_ep(uint8_t addr) override {
+    usb_endpoint * addr_to_ep(uint8_t addr) override {
         return _endpoints[addr & 0x0f][addr >> 7];
     }
+
+    void enter_critical() override { task::enterGlobalCritical(); }
+    void leave_critical() override { task::leaveGlobalCritical(); }
 
 private:
     usb_dcd();
 
-    usb_endpoint_rp2040 * _endpoints[16][2] {nullptr};
+    usb_endpoint_rp2040 * _endpoints[16][2] {{nullptr}};
 
     uint8_t             _new_addr;
     bool                _should_set_address;
-
 };
 
 #endif // TUPP_USB_DCD_H

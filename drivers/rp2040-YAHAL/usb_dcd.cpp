@@ -24,7 +24,7 @@ usb_dcd::usb_dcd() : _new_addr(0), _should_set_address(false) {
     // Reset usb controller
     RESETS_SET.RESET.usbctrl.write(1);
     RESETS_CLR.RESET.usbctrl.write(1);
-    while (!RESETS.RESET_DONE.usbctrl);
+    while (!RESETS.RESET_DONE.usbctrl) {}
 
     // Clear any previous state in dpram just in case
     memset(&USBCTRL_DPRAM, 0, 4096);
@@ -53,11 +53,15 @@ usb_dcd::usb_dcd() : _new_addr(0), _should_set_address(false) {
     USBCTRL_REGS_SET.INTE.BUFF_STATUS.write(1);
 }
 
-void usb_dcd::pullup_enable(bool e) {
-    USBCTRL_REGS_SET.SIE_CTRL.PULLUP_EN.write(e);
+void usb_dcd::pullup_enable(const bool e) {
+    if (e) {
+        USBCTRL_REGS_SET.SIE_CTRL.PULLUP_EN.write(1);
+    } else {
+        USBCTRL_REGS_CLR.SIE_CTRL.PULLUP_EN.write(1);
+    }
 }
 
-void usb_dcd::irq_enable(bool e) {
+void usb_dcd::irq_enable(const bool e) {
     if (e) {
         NVIC_ClearPendingIRQ(USBCTRL_IRQ_IRQn);
         NVIC_EnableIRQ(USBCTRL_IRQ_IRQn);
@@ -66,7 +70,7 @@ void usb_dcd::irq_enable(bool e) {
     }
 }
 
-void usb_dcd::set_address(uint8_t addr) {
+void usb_dcd::set_address(const uint8_t addr) {
     _new_addr = addr;
     TUPP_LOG(LOG_INFO, "Set USB address %d", _new_addr);
     _should_set_address = true;
@@ -86,28 +90,28 @@ void usb_dcd::reset_address() {
 }
 
 usb_endpoint * usb_dcd::create_endpoint(
-        uint8_t addr,
-        ep_attributes_t type,
-        uint16_t packet_size,
-        uint8_t interval,
+        const uint8_t addr,
+        const ep_attributes_t type,
+        const uint16_t packet_size,
+        const uint8_t interval,
         usb_interface * interface) {
-    return new usb_endpoint_rp2040(addr, type, packet_size, interval, interface);
+    return new usb_endpoint_rp2040(*this, addr, type, packet_size, interval, interface);
 }
 
 usb_endpoint * usb_dcd::create_endpoint(
-        direction_t     direction,
-        ep_attributes_t type,
-        uint16_t        packet_size,
-        uint8_t         interval,
+        const direction_t     direction,
+        const ep_attributes_t type,
+        const uint16_t        packet_size,
+        const uint8_t         interval,
         usb_interface * interface) {
-    uint8_t dir = (direction == direction_t::DIR_IN) ? 1 : 0;
+    const uint8_t dir = (direction == direction_t::DIR_IN) ? 1 : 0;
     for (uint8_t i = 0; i < 16; ++i) {
         if (!_endpoints[i][dir]) {
-            uint8_t addr = i | (dir << 7);
-            return new usb_endpoint_rp2040(addr, type, packet_size, interval, interface);
+            const uint8_t addr = i | (dir << 7);
+            return new usb_endpoint_rp2040(*this, addr, type, packet_size, interval, interface);
         }
     }
-    assert(!"Could not find a free endpoint!");
+    assert(!"Could not find a free USB endpoint!");
     return nullptr;
 }
 
@@ -117,7 +121,7 @@ void USBCTRL_IRQ_Handler(void) {
     if (USBCTRL_REGS.INTS.SETUP_REQ) {
         USBCTRL_REGS_CLR.SIE_STATUS.SETUP_REC.write(1);
         if (usb_dcd::inst().setup_handler) {
-            usb_dcd::inst().setup_handler((TUPP::setup_packet_t *)&USBCTRL_DPRAM);
+            usb_dcd::inst().setup_handler((setup_packet_t *)&USBCTRL_DPRAM);
         }
     }
     // Bus is reset
@@ -130,14 +134,14 @@ void USBCTRL_IRQ_Handler(void) {
     // Buffer status, one or more buffers have completed
     if (USBCTRL_REGS.INTS.BUFF_STATUS) {
         uint32_t buffs = USBCTRL_REGS.BUFF_STATUS;
-            auto & endpoints = usb_dcd::inst()._endpoints[0];
-            while (buffs) {
-                uint32_t i = __builtin_ctz(buffs);
-                uint32_t bit = 1u << i;
-                USBCTRL_REGS_CLR.BUFF_STATUS = bit;
-                buffs ^= bit;
-                auto ep = endpoints[i ^ 1];
-                if (ep) ep->_process_buffer();
+        const auto & endpoints = usb_dcd::inst()._endpoints[0];
+        while (buffs) {
+            const uint32_t i = __builtin_ctz(buffs);
+            const uint32_t bit = 1u << i;
+            USBCTRL_REGS_CLR.BUFF_STATUS = bit;
+            buffs ^= bit;
+            auto ep = endpoints[i ^ 1];
+            if (ep) ep->_process_buffer();
         }
     }
 }

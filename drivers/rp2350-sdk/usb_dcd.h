@@ -20,6 +20,7 @@
 #include "usb_dcd_interface.h"
 #include "usb_endpoint_rp2350.h"
 #include "usb_interface.h"
+#include "pico/critical_section.h"
 
 extern "C" {
 void isr_usbctrl(void);
@@ -29,7 +30,7 @@ class usb_dcd : public usb_dcd_interface {
 public:
 
     friend class usb_endpoint_rp2350;
-    friend void isr_irq14(void);
+    friend void isr_usbctrl(void);
 
     static usb_dcd & inst() {
         static usb_dcd _inst;
@@ -60,17 +61,39 @@ public:
 
     void check_address();
 
-    inline usb_endpoint * addr_to_ep(uint8_t addr) override {
+    usb_endpoint * addr_to_ep(uint8_t addr) override {
         return _endpoints[addr & 0x0f][addr >> 7];
+    }
+
+    void enter_critical() override {
+        uint core = get_core_num();
+        if (_cs_nesting[core] == 0) {
+            critical_section_enter_blocking(&_cs);
+        }
+        ++_cs_nesting[core];
+    }
+
+    void leave_critical() override {
+        uint core = get_core_num();
+        if (_cs_nesting[core] > 0) {
+            --_cs_nesting[core];
+            if (_cs_nesting[core] == 0) {
+                critical_section_exit(&_cs);
+            }
+        }
     }
 
 private:
     usb_dcd();
 
-    usb_endpoint_rp2350 * _endpoints[16][2] {0};
+    usb_endpoint_rp2350 * _endpoints[16][2] {{nullptr}};
 
     uint8_t             _new_addr;
     bool                _should_set_address;
+
+    static inline critical_section_t _cs;
+    static inline bool _cs_initialized {false};
+    static inline uint32_t _cs_nesting[2] {};
 };
 
 #endif // TUPP_USB_DCD_H

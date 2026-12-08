@@ -21,7 +21,6 @@ class usb_interface;
 
 #include "usb_endpoint.h"
 #include "hardware/structs/usb.h"
-#include "pico/critical_section.h"
 
 extern "C" {
 void isr_irq14(void);
@@ -39,11 +38,9 @@ public:
 
     void send_NAK(bool b) override;
 
-    void lock_endpoint()   override { critical_section_enter_blocking(&_cs); }
-    void unlock_endpoint() override { critical_section_exit(&_cs); }
-
 private:
-    usb_endpoint_rp2350(uint8_t  addr,
+    usb_endpoint_rp2350(usb_dcd_interface & dcd,
+                        uint8_t  addr,
                         TUPP::ep_attributes_t  type,
                         uint16_t packet_size = 64,
                         uint8_t  interval    = 0,
@@ -60,9 +57,6 @@ private:
     uint32_t              _mask;
 
     void trigger_transfer(uint16_t len) override;
-
-    static inline critical_section_t _cs;
-    static inline bool _cs_initialized {false};
 };
 
 #endif  // TUPP_USB_ENDPOINT_RP2350_H

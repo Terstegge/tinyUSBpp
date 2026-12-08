@@ -27,21 +27,21 @@ public:
     // Create a new endpoint based on its address.
     usb_endpoint * create_endpoint(
             usb_interface & interface,
-            uint8_t         addr,
-            ep_attributes_t type,
-            uint16_t        packet_size = TUPP_DEFAULT_PAKET_SIZE,
-            uint8_t         interval    = TUPP_DEFAULT_POLL_INTERVAL) {
-        return _driver.create_endpoint(addr, type, packet_size, interval, &interface);
+            const uint8_t         addr,
+            const ep_attributes_t type,
+            const uint16_t        packet_size = TUPP_DEFAULT_PAKET_SIZE,
+            const uint8_t         interval    = TUPP_DEFAULT_POLL_INTERVAL) const {
+        return _dcd.create_endpoint(addr, type, packet_size, interval, &interface);
     }
 
     // Create a new endpoint based on its address.
     usb_endpoint * create_endpoint(
             usb_interface & interface,
-            direction_t     direction,
-            ep_attributes_t type,
-            uint16_t        packet_size = TUPP_DEFAULT_PAKET_SIZE,
-            uint8_t         interval    = TUPP_DEFAULT_POLL_INTERVAL) {
-        return _driver.create_endpoint(direction, type, packet_size, interval, &interface);
+            const direction_t     direction,
+            const ep_attributes_t type,
+            const uint16_t        packet_size = TUPP_DEFAULT_PAKET_SIZE,
+            const uint8_t         interval    = TUPP_DEFAULT_POLL_INTERVAL) const {
+        return _dcd.create_endpoint(direction, type, packet_size, interval, &interface);
     }
 
     const volatile uint8_t & active_configuration;
@@ -52,22 +52,26 @@ public:
 
     std::function<void(uint8_t *, uint16_t)> handler;
 
+    // Delegate synchronization methods to the HW driver
+    void enter_critical() const { _dcd.enter_critical(); }
+    void leave_critical() const { _dcd.leave_critical(); }
+
 private:
     bool forward_request(setup_packet_t * pkt) const;
 
-    void handle_set_address      (TUPP::setup_packet_t * pkt);
-    void handle_get_descriptor   (TUPP::setup_packet_t * pkt);
-    void handle_set_descriptor   (TUPP::setup_packet_t * pkt);
-    void handle_get_configuration(TUPP::setup_packet_t * pkt);
-    void handle_set_configuration(TUPP::setup_packet_t * pkt);
-    void handle_get_interface    (TUPP::setup_packet_t * pkt);
-    void handle_synch_frame      (TUPP::setup_packet_t * pkt);
-    void handle_set_interface    (TUPP::setup_packet_t * pkt);
-    void handle_get_status       (TUPP::setup_packet_t * pkt);
-    void handle_clear_feature    (TUPP::setup_packet_t * pkt);
-    void handle_set_feature      (TUPP::setup_packet_t * pkt);
+    void handle_set_address      (setup_packet_t * pkt);
+    void handle_get_descriptor   (setup_packet_t * pkt);
+    void handle_set_descriptor   (setup_packet_t * pkt);
+    void handle_get_configuration(setup_packet_t * pkt);
+    void handle_set_configuration(setup_packet_t * pkt);
+    void handle_get_interface    (setup_packet_t * pkt);
+    void handle_synch_frame      (setup_packet_t * pkt);
+    void handle_set_interface    (setup_packet_t * pkt);
+    void handle_get_status       (setup_packet_t * pkt);
+    void handle_clear_feature    (setup_packet_t * pkt);
+    void handle_set_feature      (setup_packet_t * pkt);
 
-    usb_dcd_interface & _driver;
+    usb_dcd_interface & _dcd;
     usb_device &        _device;
     volatile uint8_t    _active_configuration {0};
     // Buffer for device descriptors

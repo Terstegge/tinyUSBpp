@@ -21,12 +21,14 @@ using namespace _USB_;
 
 uint8_t * usb_endpoint_rp2350::_next_free_buffer = (uint8_t *)&USB_DPRAM + 0x180;
 
-usb_endpoint_rp2350::usb_endpoint_rp2350(uint8_t  addr,
+usb_endpoint_rp2350::usb_endpoint_rp2350(usb_dcd & dcd,
+                                         const uint8_t  addr,
                                          ep_attributes_t transfer_type,
                                          uint16_t packet_size,
-                                         uint8_t  interval,
+                                         const uint8_t  interval,
                                          usb_interface * interface)
-: usb_endpoint(addr, transfer_type, packet_size, interval, interface)
+: usb_endpoint(dcd, addr, transfer_type, packet_size, interval, interface),
+  _dcd(dcd)
 {
     // Align packet size to multiples of 64 byte
     if (packet_size & 0x3f) packet_size += 64;
@@ -34,7 +36,7 @@ usb_endpoint_rp2350::usb_endpoint_rp2350(uint8_t  addr,
     set_wMaxPacketSize(packet_size);
 
     // Set Hardware registers
-    uint8_t offset = (addr & 0x0f) << 1;
+    const uint8_t offset = (addr & 0x0f) << 1;
 
     if (offset) {
         _endp_ctrl = (EP_CONTROL_t *)&USB_DPRAM + offset;
@@ -70,13 +72,13 @@ usb_endpoint_rp2350::usb_endpoint_rp2350(uint8_t  addr,
     if (!is_IN()) _mask <<= 1;
 
     // Store this endpoint in lookup table
-    usb_dcd::inst()._endpoints[addr & 0x0f][addr >> 7] = this;
+    _dcd._endpoints[addr & 0x0f][addr >> 7] = this;
 }
 
 void usb_endpoint_rp2350::_process_buffer() {
     // Dispatch request according endpoint direction
     if (is_IN()) {
-        usb_dcd::inst().check_address();
+        _dcd.check_address();
         handle_buffer_in(_buff_ctrl->LENGTH_0);
     } else {
         handle_buffer_out(_buff_ctrl->LENGTH_0);

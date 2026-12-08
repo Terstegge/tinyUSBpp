@@ -83,7 +83,11 @@ public:
     char * line_coding_2_str();
 
 private:
+
+    void _try_start_tx();
+
     // CDC ACM descriptor tree
+    usb_device_controller &     _controller;
     usb_configuration &         _configuration;
     usb_interface_association   _assoc       {_configuration};
     usb_interface               _if_ctrl     {_assoc};
@@ -101,6 +105,7 @@ private:
     // Line coding information
     CDC::line_coding_t          _line_coding;
     char                        _line_coding_str[20] {};
+    CDC::notif_serial_state_t   _serial_state;
 
     // FIFOs for received data and data to be transmitted.
     fifo<uint8_t, TUPP_CDC_ACM_FIFO_SIZE> _received_data;

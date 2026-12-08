@@ -34,6 +34,7 @@ usb_cdc_acm_device::usb_cdc_acm_device(
   interface_association(_assoc),
   interface_control(_if_ctrl),
   interface_data(_if_data),
+ _controller(controller),
  _configuration(configuration)
 {
     TUPP_LOG(LOG_DEBUG, "usb_cdc_acm_device() @%x", this);
@@ -87,36 +88,31 @@ usb_cdc_acm_device::usb_cdc_acm_device(
     // Endpoint handlers
     ////////////////////
     _ep_data_out->data_handler = [&](const uint8_t *buf, uint16_t len) {
-        // Check if we need to stop incoming data.
-        if (_received_data.available_put() < (2 * _ep_data_out->descriptor.wMaxPacketSize)) {
-            _ep_data_out->send_NAK(true);
-        }
+        _controller.enter_critical();
         // Copy all available bytes to the fifo
-        for (int i=0; i < len; ++i) {
+        for (int i = 0; i < len; ++i) {
             bool b = _received_data.put(buf[i]);
             assert(b);
         }
-        // Call user handler if existing
+        // Check if we need to stop incoming data
+        bool stop_rx = (_received_data.available_put() < (2 * _ep_data_out->descriptor.wMaxPacketSize));
+        _controller.leave_critical();
+
+        if (stop_rx) {
+            _ep_data_out->send_NAK(true);
+        }
+
+        // Call user handler if existing (outside critical section!)
         if (received_handler) {
             received_handler();
         }
+
         // Trigger a new reception
         _ep_data_out->start_transfer(_buffer_out, _ep_data_out->descriptor.wMaxPacketSize);
     };
 
-    _ep_data_in->data_handler = [&](uint8_t *, uint16_t len) {
-        // Value of len is discarded, use it as a local variable!
-        // Try to send as much data as possible up to MaxPacketSize
-        for(len = 0; len < _ep_data_in->descriptor.wMaxPacketSize; ++len) {
-            if (!_data_to_transmit.get(_buffer_in[len])) {
-                break;
-            }
-        }
-        // Trigger a new transmit if we have sent something before
-        // (which might indicate there is more data to sent...)
-        if (len) {
-            _ep_data_in->start_transfer(_buffer_in, len);
-        }
+    _ep_data_in->data_handler = [&](uint8_t *, uint16_t) {
+        _try_start_tx();
     };
 
     // Handler for CDC ACM specific requests
@@ -178,16 +174,37 @@ usb_cdc_acm_device::usb_cdc_acm_device(
     };
 }
 
+void usb_cdc_acm_device::_try_start_tx() {
+    _controller.enter_critical();
+    if (!_ep_data_in->is_active()) {
+        uint16_t len = 0;
+        for (; len < _ep_data_in->descriptor.wMaxPacketSize; ++len) {
+            if (!_data_to_transmit.get(_buffer_in[len])) {
+                break;
+            }
+        }
+        if (len > 0) {
+            _ep_data_in->start_transfer(_buffer_in, len);
+        }
+    }
+    _controller.leave_critical();
+}
+
 uint16_t usb_cdc_acm_device::read(uint8_t *buf, uint16_t max_len) {
     uint8_t  val = 0;
-    uint16_t len;
-    for (len=0; len < max_len; ++len) {
+    uint16_t len = 0;
+    _controller.enter_critical();
+    for (; len < max_len; ++len) {
         if (_received_data.get(val)) {
             buf[len] = val;
-        } else break;
+        } else {
+            break;
+        }
     }
-    // Check if we can receive more data
-    if (_received_data.available_get() < (2 * _ep_data_out->descriptor.wMaxPacketSize)) {
+    bool can_receive = (_received_data.available_get() < (2 * _ep_data_out->descriptor.wMaxPacketSize));
+    _controller.leave_critical();
+
+    if (can_receive) {
         _ep_data_out->send_NAK(false);
     }
     return len;
@@ -199,32 +216,32 @@ uint16_t usb_cdc_acm_device::available() {
 
 uint32_t usb_cdc_acm_device::write(const uint8_t *buf, uint32_t len) {
     uint32_t written = 0;
-    for(uint32_t i=0; i < len; ++i) {
+    _controller.enter_critical();
+    for (uint32_t i = 0; i < len; ++i) {
         if (_data_to_transmit.put(buf[i])) {
             written++;
-        } else break;
+        } else {
+            break;
+        }
     }
-    // Check if we need a new initial transfer
-    // if the endpoint is currently not active
-    if (!_ep_data_in->is_active()) {
-        // Parameters are discarded. The in data handler
-        // looks at the FIFO to decide whether to send data!
-        _ep_data_in->data_handler(nullptr, 0);
-    }
+    _controller.leave_critical();
+
+    _try_start_tx();
     return written;
 }
 
 bool usb_cdc_acm_device::notify_serial_state(const TUPP::CDC::bmUartState_t & state) {
     TUPP_LOG(LOG_DEBUG, "notify_serial_state()");
+    _controller.enter_critical();
     if (_ep_ctrl_in->is_active()) {
+        _controller.leave_critical();
         return false;
     }
-    // Create serial state object and set attributes
-    CDC::notif_serial_state_t serial_state;
-    serial_state.wIndex      = _if_ctrl.descriptor.bInterfaceNumber;
-    serial_state.bmUartState = state;
+    _serial_state.wIndex      = _if_ctrl.descriptor.bInterfaceNumber;
+    _serial_state.bmUartState = state;
     // Send notification to host
-    _ep_ctrl_in->start_transfer((uint8_t *)&serial_state, sizeof(serial_state));
+    _ep_ctrl_in->start_transfer((uint8_t *)&_serial_state, sizeof(_serial_state));
+    _controller.leave_critical();
     return true;
 }
 

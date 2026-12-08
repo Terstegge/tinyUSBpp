@@ -21,19 +21,14 @@
 
 uint8_t * usb_endpoint_rp2350::_next_free_buffer = (uint8_t *)USBCTRL_DPRAM_BASE + 0x180;
 
-usb_endpoint_rp2350::usb_endpoint_rp2350(uint8_t  addr,
+usb_endpoint_rp2350::usb_endpoint_rp2350(usb_dcd_interface & dcd,
+                                         uint8_t  addr,
                                          ep_attributes_t transfer_type,
                                          uint16_t packet_size,
                                          uint8_t  interval,
                                          usb_interface * interface)
-        : usb_endpoint(addr, transfer_type, packet_size, interval, interface)
+        : usb_endpoint(dcd, addr, transfer_type, packet_size, interval, interface)
 {
-    // Initialize critical section
-    if (!_cs_initialized) {
-        critical_section_init(&_cs);
-        _cs_initialized = true;
-    }
-
     // Align packet size to multiples of 64 byte
     if (packet_size & 0x3f) packet_size += 64;
     packet_size &= 0xffc0;

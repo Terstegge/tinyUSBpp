@@ -35,7 +35,7 @@ using enum usb_log::log_level;
 usb_msc_bot_device::usb_msc_bot_device(
         usb_device_controller & controller,
         usb_configuration     & configuration)
-:  _configuration(configuration), _state(state_t::RECEIVE_CBW)
+: _controller(controller), _configuration(configuration), _state(state_t::RECEIVE_CBW)
 {
     // USB interface descriptor config
     _interface.set_bInterfaceClass   (IF_CLASS_MSC);
@@ -59,12 +59,13 @@ usb_msc_bot_device::usb_msc_bot_device(
         if (_buffer_out_len) {
             TUPP_LOG(LOG_WARNING, "Unconsumed data!");
         }
-        // New data has arrived from the host! Stop incoming data ...
+        _controller.enter_critical();
         _ep_out->send_NAK(true);
         // ... and set length to signal new data
         _buffer_out_len = len;
         // Finally trigger a new reception
         _ep_out->start_transfer(_buffer_out, TUPP_MSC_BLOCK_SIZE);
+        _controller.leave_critical();
     };
 
     // Handler for MSC specific requests
@@ -154,17 +155,14 @@ void usb_msc_bot_device::handle_request() {
             // set pointer to CBW
             auto *cbw = (MSC::cbw_t *) _buffer_out;
 
-            // Check the CBW. Is it valid ?
+            // Check the CBW. Is it valid?
             if ((_buffer_out_len != sizeof(MSC::cbw_t)) ||
                 (cbw->dCBWSignature != MSC::cbw_signature)) {
                 // Error class 6.6.1: Stall bulk endpoints.
                 // Stay in the RECEIVE_CBW state!
                 _ep_in->send_stall(true);
                 _ep_out->send_stall(true);
-                // Signal that data has been processed
-                _buffer_out_len = 0;
-                // Let new data flow in
-                _ep_out->send_NAK(false);
+                _consume_out_buffer();
                 return;
             }
 
@@ -178,12 +176,11 @@ void usb_msc_bot_device::handle_request() {
             // Default: Continue with sending the CSW
             _state = state_t::SEND_CSW;
 
-            // Handle the received SCSI command.
+            // Handle the received SCSI command
             process_scsi_command();
 
             // Mark data as consumed and accept new packets
-            _buffer_out_len = 0;
-            _ep_out->send_NAK(false);
+            _consume_out_buffer();
             break;
         }
         case state_t::SEND_CSW: {
@@ -238,8 +235,7 @@ void usb_msc_bot_device::handle_request() {
                 scsi_fail(SCSI::sense_key_t::NOT_READY, 0x3a, 0);
             }
             // Mark data as consumed and accept new packets
-            _buffer_out_len = 0;
-            _ep_out->send_NAK(false);
+            _consume_out_buffer();
             break;
         }
     }
@@ -396,24 +392,19 @@ void usb_msc_bot_device::process_scsi_command() {
             auto * read_cmd = (SCSI::read_10_t *)&cbw->CBWCB;
             if (!_device_ready) {
                 _csw.bCSWStatus = MSC::csw_status_t::CMD_FAILED;
-                _sense_fixed_response.sense_key             = SCSI::sense_key_t::NOT_READY;
-                _sense_fixed_response.add_sense_code        = 4;
-                _sense_fixed_response.add_sense_qualifier   = 0;
-//                break;
+                _sense_fixed_response.sense_key           = SCSI::sense_key_t::NOT_READY;
+                _sense_fixed_response.add_sense_code      = 4;
+                _sense_fixed_response.add_sense_qualifier = 0;
+                break;
             }
             _blocks_to_transfer = __ntohs(read_cmd->transfer_length);
             _blocks_transferred = 0;
             _block_addr = __ntohl(read_cmd->logical_block_address);
             TUPP_LOG(LOG_INFO, "SCSI: READ_10 (%d blocks)", _blocks_to_transfer);
             _state = state_t::DATA_READ;
-            if (!_device_ready) {
-                _csw.bCSWStatus = MSC::csw_status_t::CMD_FAILED;
-                _state = state_t::SEND_CSW;
-            }
             break;
         }
         case SCSI::scsi_cmd_t::WRITE_10: {
-            _buffer_out_len = 0;
             assert(cbw->bCBWCBLength == sizeof(SCSI::write_10_t));
             auto * write_cmd = (SCSI::write_10_t *)&cbw->CBWCB;
             // Check if we may write to this device
@@ -424,36 +415,23 @@ void usb_msc_bot_device::process_scsi_command() {
             if (write_protect) {
                 TUPP_LOG(LOG_WARNING, "SCSI: Write on write-protected device!");
                 _csw.bCSWStatus = MSC::csw_status_t::CMD_FAILED;
-                _sense_fixed_response.sense_key             = SCSI::sense_key_t::DATA_PROTECT;
-                _sense_fixed_response.add_sense_code        = 0x27;
-                _sense_fixed_response.add_sense_qualifier   = 0x00;
-                // Let the next block arrive
-                _buffer_out_len = 0;
-                _ep_out->send_NAK(false);
+                _sense_fixed_response.sense_key           = SCSI::sense_key_t::DATA_PROTECT;
+                _sense_fixed_response.add_sense_code      = 0x27;
+                _sense_fixed_response.add_sense_qualifier = 0x00;
                 break;
             }
             if (!_device_ready) {
                 _csw.bCSWStatus = MSC::csw_status_t::CMD_FAILED;
-                _sense_fixed_response.sense_key             = SCSI::sense_key_t::NOT_READY;
-                _sense_fixed_response.add_sense_code        = 4;
-                _sense_fixed_response.add_sense_qualifier   = 0;
-                // Let the next block arrive
-                _buffer_out_len = 0;
-                _ep_out->send_NAK(false);
-//                break;
+                _sense_fixed_response.sense_key           = SCSI::sense_key_t::NOT_READY;
+                _sense_fixed_response.add_sense_code      = 4;
+                _sense_fixed_response.add_sense_qualifier = 0;
+                break;
             }
             _blocks_to_transfer = __ntohs(write_cmd->transfer_length);
             _blocks_transferred = 0;
             _block_addr = __ntohl(write_cmd->logical_block_address);
             TUPP_LOG(LOG_INFO, "SCSI: WRITE_10 (%d blocks)", _blocks_to_transfer);
             _state = state_t::DATA_WRITE;
-            // Let the next block arrive
-            _buffer_out_len = 0;
-            _ep_out->send_NAK(false);
-            if (!_device_ready) {
-                _csw.bCSWStatus = MSC::csw_status_t::CMD_FAILED;
-                _state = state_t::SEND_CSW;
-            }
             break;
         }
         default: {
