@@ -12,26 +12,30 @@
 // (c) A. Terstegge  (Andreas.Terstegge@gmail.com)
 //
 // Implementation of the USB endpoint class for
-// the RP2040 using the pico-sdk
+// the RP2040 using the Pico SDK
 //
 #ifndef TUPP_USB_ENDPOINT_RP2040_H
 #define TUPP_USB_ENDPOINT_RP2040_H
 
-class usb_interface;
-
 #include "usb_endpoint.h"
+#include "hardware/irq.h"
 #include "hardware/structs/usb.h"
 
+using namespace TUPP;
+class usb_interface;
+class usb_dcd;
+
 extern "C" {
-void isr_irq5(void);
+    void isr_usbctrl(void);
 };
 
 class usb_endpoint_rp2040 : public usb_endpoint {
 public:
     friend class usb_dcd;
-    friend void isr_irq5(void);
+    friend void isr_usbctrl(void);
 
     void enable_endpoint(bool b) override;
+    void abort_transfer() override;
 
     void send_stall(bool b) override;
     bool is_stalled() const override;
@@ -39,22 +43,24 @@ public:
     void send_NAK(bool b) override;
 
 private:
-    usb_endpoint_rp2040(usb_dcd_interface & dcd,
+    usb_endpoint_rp2040(usb_dcd & dcd,
                         uint8_t  addr,
-                        TUPP::ep_attributes_t  type,
+                        ep_attributes_t  type,
                         uint16_t packet_size = 64,
                         uint8_t  interval    = 0,
                         usb_interface * interface = nullptr);
 
     void _process_buffer();
 
-    io_rw_32 *            _endp_ctrl;
-    io_rw_32 *            _buff_ctrl;
+    usb_dcd &         _dcd;
 
-    uint16_t              _hw_buffer_size;
-    static uint8_t *      _next_free_buffer;
+    io_rw_32 *        _endp_ctrl;
+    io_rw_32 *        _buff_ctrl;
 
-    uint32_t              _mask;
+    uint16_t          _hw_buffer_size;
+    static uint8_t *  _next_free_buffer;
+
+    uint32_t          _mask;
 
     void trigger_transfer(uint16_t len) override;
 };

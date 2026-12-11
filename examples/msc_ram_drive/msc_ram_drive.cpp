@@ -115,7 +115,7 @@ int main() {
     uint32_t count = 0;
     while(1) {
         // Check if key has been pressed
-        if (acm_device.available()) {
+        if (acm_device.available_read()) {
             // Read in the characters
             acm_device.read(buff, 16);
             // Output the RAM Drive contents to the ACM device

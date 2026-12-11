@@ -20,6 +20,7 @@
 #include <cstring>
 #include <cassert>
 
+#include "usb_critical_guard.h"
 #include "usb_device_controller.h"
 #include "usb_structs.h"
 #include "usb_device.h"
@@ -31,11 +32,11 @@
 #include "usb_log.h"
 
 using namespace TUPP;
-using enum TUPP::bRequest_t;
-using enum TUPP::bDescriptorType_t;
-using enum TUPP::recipient_t;
-using enum TUPP::ep_attributes_t;
-using enum TUPP::direction_t;
+using enum bRequest_t;
+using enum bDescriptorType_t;
+using enum recipient_t;
+using enum ep_attributes_t;
+using enum direction_t;
 using enum usb_log::log_level;
 
 usb_device_controller::usb_device_controller(usb_dcd_interface & dcd, usb_device & device)
@@ -46,11 +47,11 @@ usb_device_controller::usb_device_controller(usb_dcd_interface & dcd, usb_device
     _ep0_in  = _dcd.create_endpoint(0x80, TRANS_CONTROL);
     _ep0_out = _dcd.create_endpoint(0x00, TRANS_CONTROL);
     // The data handlers for EP0
-    _ep0_in->data_handler = [&](uint8_t *, uint16_t len) {
+    _ep0_in->data_handler = [&](uint8_t *, const uint16_t len) {
         // Prepare to receive status stage from host
         if (len) _ep0_out->send_zlp_data1();
     };
-    _ep0_out->data_handler = [&](uint8_t * data, uint16_t len) {
+    _ep0_out->data_handler = [&](uint8_t * data, const uint16_t len) {
         // Reply to received data with zero-length packet
         if (len) _ep0_in->send_zlp_data1();
         // Call data handler. Remember we are in an IRQ context here,
@@ -63,9 +64,9 @@ usb_device_controller::usb_device_controller(usb_dcd_interface & dcd, usb_device
     };
 
     // Handler for USB bus reset
-    _dcd.bus_reset_handler = [&]() {
+    _dcd.bus_reset_handler = [&] {
         TUPP_LOG(LOG_INFO, "USB Bus Reset");
-        enter_critical();
+        usb_critical_guard guard(_dcd);
         _dcd.reset_address();
         uint8_t prev_conf = _active_configuration;
         if (prev_conf) {
@@ -75,11 +76,10 @@ usb_device_controller::usb_device_controller(usb_dcd_interface & dcd, usb_device
             }
         }
         _active_configuration = 0;
-        leave_critical();
     };
 
     // Handler for setup requests
-    _dcd.setup_handler = [&](TUPP::setup_packet_t *pkt) {
+    _dcd.setup_handler = [&](setup_packet_t *pkt) {
         TUPP_LOG(LOG_DEBUG, "setup_handler()");
         // Reset EP0
         _ep0_in->reset();
@@ -175,7 +175,7 @@ bool usb_device_controller::forward_request(setup_packet_t * pkt) const {
 }
 
 
-void usb_device_controller::handle_set_address(setup_packet_t * pkt) {
+void usb_device_controller::handle_set_address(setup_packet_t * pkt) const {
     TUPP_LOG(LOG_DEBUG, "handle_set_address()");
     assert(pkt->direction == DIR_OUT);
     assert(pkt->recipient == REC_DEVICE);
@@ -198,8 +198,8 @@ void usb_device_controller::handle_get_descriptor(setup_packet_t * pkt) {
         return;
     }
     // Extract type and index
-    uint8_t desc_index = pkt->wValue & 0xff;
-    auto desc_type = (TUPP::bDescriptorType_t)(pkt->wValue >> 8);
+    const uint8_t desc_index = pkt->wValue & 0xff;
+    const auto desc_type = (bDescriptorType_t)(pkt->wValue >> 8);
     // Initialize data pointer
     uint8_t * tmp_ptr = _buf;
     switch (desc_type) {
@@ -218,7 +218,7 @@ void usb_device_controller::handle_get_descriptor(setup_packet_t * pkt) {
         case DESC_CONFIGURATION: {
             TUPP_LOG(LOG_INFO, "Get configuration descriptor (index %d, len=%d)",
                      desc_index, pkt->wLength);
-            auto conf = _device.configurations[desc_index];
+            const auto conf = _device.configurations[desc_index];
             if (conf) {
                 assert(pkt->wLength >= sizeof(configuration_descriptor_t));
                 // Copy configuration descriptor first
@@ -234,7 +234,7 @@ void usb_device_controller::handle_get_descriptor(setup_packet_t * pkt) {
                         }
                     }
                 }
-                uint16_t len = tmp_ptr - _buf;
+                const uint16_t len = tmp_ptr - _buf;
             assert(len <= pkt->wLength);
             _ep0_in->start_transfer(_buf, len);
             } else {
@@ -297,7 +297,7 @@ void usb_device_controller::handle_get_descriptor(setup_packet_t * pkt) {
     }
 }
 
-void usb_device_controller::handle_set_descriptor(setup_packet_t * pkt) {
+void usb_device_controller::handle_set_descriptor(setup_packet_t * pkt) const {
     TUPP_LOG(LOG_INFO, "Set descriptor");
     assert(pkt->direction == DIR_OUT);
     // Check for other receivers than DEVICE
@@ -351,7 +351,7 @@ void usb_device_controller::handle_set_configuration(setup_packet_t *pkt) {
     _ep0_in->send_zlp_data1();
 }
 
-void usb_device_controller::handle_get_interface(setup_packet_t *pkt) {
+void usb_device_controller::handle_get_interface(setup_packet_t *pkt) const {
     TUPP_LOG(LOG_INFO, "Get interface (%d)", pkt->wIndex & 0xff);
     assert(pkt->direction == DIR_IN);
     assert(pkt->recipient == REC_INTERFACE);
@@ -368,7 +368,7 @@ void usb_device_controller::handle_get_interface(setup_packet_t *pkt) {
     _ep0_out->send_stall(true);
 }
 
-void usb_device_controller::handle_set_interface(setup_packet_t *pkt) {
+void usb_device_controller::handle_set_interface(setup_packet_t *pkt) const {
     TUPP_LOG(LOG_INFO, "Set interface");
     assert(pkt->direction == DIR_OUT);
     assert(pkt->recipient == REC_INTERFACE);
@@ -383,7 +383,7 @@ void usb_device_controller::handle_set_interface(setup_packet_t *pkt) {
     _ep0_in->send_zlp_data1();
 }
 
-void usb_device_controller::handle_synch_frame(setup_packet_t *pkt) {
+void usb_device_controller::handle_synch_frame(setup_packet_t *pkt) const {
     TUPP_LOG(LOG_INFO, "Synch frame");
     assert(pkt->direction == DIR_IN);
     assert(pkt->recipient == REC_ENDPOINT);
@@ -397,7 +397,7 @@ void usb_device_controller::handle_synch_frame(setup_packet_t *pkt) {
     }
 }
 
-void usb_device_controller::handle_get_status(setup_packet_t * pkt) {
+void usb_device_controller::handle_get_status(setup_packet_t * pkt) const {
     TUPP_LOG(LOG_INFO, "Get status");
     assert(pkt->direction == DIR_IN);
     assert(pkt->wValue  == 0);
@@ -440,7 +440,7 @@ void usb_device_controller::handle_get_status(setup_packet_t * pkt) {
     _ep0_in->start_transfer((uint8_t *)&data, 2);
 }
 
-void usb_device_controller::handle_clear_feature(setup_packet_t *pkt) {
+void usb_device_controller::handle_clear_feature(setup_packet_t *pkt) const {
     assert(pkt->direction == DIR_OUT);
     switch(pkt->recipient) {
         case REC_DEVICE: {
@@ -471,7 +471,7 @@ void usb_device_controller::handle_clear_feature(setup_packet_t *pkt) {
     _ep0_in->send_zlp_data1();
 }
 
-void usb_device_controller::handle_set_feature(setup_packet_t *pkt) {
+void usb_device_controller::handle_set_feature(setup_packet_t *pkt) const {
     assert(pkt->direction == DIR_OUT);
     switch(pkt->recipient) {
         case REC_DEVICE: {

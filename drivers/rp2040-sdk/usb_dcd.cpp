@@ -140,18 +140,18 @@ void isr_usbctrl(void) {
     }
     // Buffer status, one or more buffers have completed
     if (status & USB_INTS_BUFF_STATUS_BITS) {
-        uint32_t buffs = usb_hw->buf_status;
-        uint32_t bit = 1;
-        for(uint32_t i=0; buffs && (i < 32); ++i) {
-            if (buffs & bit) {
-                // Clear bits
+        const auto & endpoints = usb_dcd::inst()._endpoints;
+        while (uint32_t buffs = usb_hw->buf_status) {
+            while (buffs) {
+                const uint32_t i = __builtin_ctz(buffs);
+                const uint32_t bit = 1u << i;
+                // Clear bit
                 usb_hw_clear->buf_status = bit;
                 buffs ^= bit;
                 // Call internal handler
-                auto ep = usb_dcd::inst()._endpoints[i>>1][!(i&1)];
+                auto ep = endpoints[i >> 1][!(i & 1)];
                 if (ep) ep->_process_buffer();
             }
-            bit <<= 1;
         }
     }
 }

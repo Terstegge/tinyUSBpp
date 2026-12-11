@@ -22,7 +22,7 @@ class usb_device;
 
 class usb_device_controller {
 public:
-    usb_device_controller(usb_dcd_interface & driver, usb_device & device);
+    usb_device_controller(usb_dcd_interface & dcd, usb_device & device);
 
     // Create a new endpoint based on its address.
     usb_endpoint * create_endpoint(
@@ -59,17 +59,17 @@ public:
 private:
     bool forward_request(setup_packet_t * pkt) const;
 
-    void handle_set_address      (setup_packet_t * pkt);
+    void handle_set_address      (setup_packet_t * pkt) const;
     void handle_get_descriptor   (setup_packet_t * pkt);
-    void handle_set_descriptor   (setup_packet_t * pkt);
+    void handle_set_descriptor   (setup_packet_t * pkt) const;
     void handle_get_configuration(setup_packet_t * pkt);
     void handle_set_configuration(setup_packet_t * pkt);
-    void handle_get_interface    (setup_packet_t * pkt);
-    void handle_synch_frame      (setup_packet_t * pkt);
-    void handle_set_interface    (setup_packet_t * pkt);
-    void handle_get_status       (setup_packet_t * pkt);
-    void handle_clear_feature    (setup_packet_t * pkt);
-    void handle_set_feature      (setup_packet_t * pkt);
+    void handle_get_interface    (setup_packet_t * pkt) const;
+    void handle_synch_frame      (setup_packet_t * pkt) const;
+    void handle_set_interface    (setup_packet_t * pkt) const;
+    void handle_get_status       (setup_packet_t * pkt) const;
+    void handle_clear_feature    (setup_packet_t * pkt) const;
+    void handle_set_feature      (setup_packet_t * pkt) const;
 
     usb_dcd_interface & _dcd;
     usb_device &        _device;

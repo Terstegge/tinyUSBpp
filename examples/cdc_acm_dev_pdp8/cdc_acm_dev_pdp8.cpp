@@ -88,7 +88,7 @@ int main() {
     while (!controller.active_configuration) ;
 
     // Wait for a keypress and welcome
-    while (!acm_device.available()) sleep_ms(100);
+    while (!acm_device.available_read()) sleep_ms(100);
     const uint8_t message[] = "\r\n\r\n***** DEC PDP-8 Simulator *****\r\n\r\n";
     acm_device.write(message, sizeof(message));
 

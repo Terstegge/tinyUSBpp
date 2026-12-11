@@ -92,6 +92,16 @@ void usb_endpoint_rp2350::enable_endpoint(bool b) {
     }
 }
 
+void usb_endpoint_rp2350::abort_transfer() {
+    if (_buff_ctrl->AVAILABLE_0) {
+        USB_SET.EP_ABORT = _mask;
+        while ((USB.EP_ABORT_DONE & _mask) == 0) { }
+        _buff_ctrl->value = 0;
+        USB_CLR.EP_ABORT_DONE = _mask;
+        USB_CLR.EP_ABORT      = _mask;
+    }
+}
+
 void usb_endpoint_rp2350::send_NAK(bool b) {
     if (b) {
         USB_SET.EP_ABORT = _mask;
@@ -120,11 +130,31 @@ bool usb_endpoint_rp2350::is_stalled() const {
 
 void usb_endpoint_rp2350::trigger_transfer(uint16_t len) {
     assert(_buff_ctrl->AVAILABLE_0 == 0);
-    // Set pid and flip for next transfer
-    _buff_ctrl->PID_0       = _next_pid;
-    _buff_ctrl->FULL_0      = is_IN() ? 1 : 0;
-    _buff_ctrl->LENGTH_0    = len;
+
+    // 1. Prepare buffer control value without AVAILABLE_0
+    EP_BUFFER_CONTROL_t ctrl {};
+    ctrl.PID_0    = _next_pid;
+    ctrl.FULL_0   = is_IN() ? 1 : 0;
+    ctrl.LENGTH_0 = len;
+    // Flip PID for next transfer
     _next_pid ^= 1;
-    // Finally mark this buffer as ready
-    _buff_ctrl->AVAILABLE_0 = 1;
+
+    // 2. Write configuration bits to DPRAM first
+    _buff_ctrl->value = ctrl;
+
+    // 3. Synchronize clk_sys -> clk_usb (48 MHz) clock domain crossing
+    //    Wait at least 3 USB clock cycles (~62.5 ns) before setting
+    //    AVAILABLE_0 so the SIE samples stable LENGTH/PID/FULL bits.
+    //    At 200 MHz sys_clk (5 ns/cycle), 16 NOPs = 80 ns (~3.8 USB cycles).
+    __asm volatile (
+        "nop \n nop \n nop \n nop \n"
+        "nop \n nop \n nop \n nop \n"
+        "nop \n nop \n nop \n nop \n"
+        "nop \n nop \n nop \n nop \n"
+        ::: "memory"
+    );
+
+    // 4. Now set AVAILABLE_0
+    ctrl.AVAILABLE_0 = 1;
+    _buff_ctrl->value = ctrl;
 }

@@ -51,6 +51,7 @@ usb_endpoint::usb_endpoint(
 
 void usb_endpoint::reset() {
     _dcd.enter_critical();
+    abort_transfer();
     send_stall(false);
     send_NAK(false);
     _active = false;

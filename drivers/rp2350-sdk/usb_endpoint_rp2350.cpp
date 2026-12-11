@@ -14,6 +14,7 @@
 #include "usb_dcd.h"
 #include "usb_endpoint_rp2350.h"
 #include "usb_log.h"
+#include "hardware/structs/usb.h"
 #include <cassert>
 
 #define usb_hw_set   ((usb_hw_t *)hw_set_alias_untyped(usb_hw))
@@ -21,13 +22,14 @@
 
 uint8_t * usb_endpoint_rp2350::_next_free_buffer = (uint8_t *)USBCTRL_DPRAM_BASE + 0x180;
 
-usb_endpoint_rp2350::usb_endpoint_rp2350(usb_dcd_interface & dcd,
-                                         uint8_t  addr,
+usb_endpoint_rp2350::usb_endpoint_rp2350(usb_dcd & dcd,
+                                         const uint8_t  addr,
                                          ep_attributes_t transfer_type,
                                          uint16_t packet_size,
-                                         uint8_t  interval,
+                                         const uint8_t  interval,
                                          usb_interface * interface)
-        : usb_endpoint(dcd, addr, transfer_type, packet_size, interval, interface)
+: usb_endpoint(dcd, addr, transfer_type, packet_size, interval, interface),
+  _dcd(dcd)
 {
     // Align packet size to multiples of 64 byte
     if (packet_size & 0x3f) packet_size += 64;
@@ -35,11 +37,12 @@ usb_endpoint_rp2350::usb_endpoint_rp2350(usb_dcd_interface & dcd,
     set_wMaxPacketSize(packet_size);
 
     // Set Hardware registers
-    uint8_t offset = (addr & 0x0f) << 1;
+    const uint8_t ep_num = addr & 0x0f;
+    const uint8_t offset = ep_num << 1;
 
-    if (offset) {
-        _endp_ctrl = (io_rw_32 *)USBCTRL_DPRAM_BASE + offset;
-        if (!is_IN()) _endp_ctrl++;
+    if (ep_num) {
+        _endp_ctrl = is_IN() ? &usb_dpram->ep_ctrl[ep_num - 1].in
+                             : &usb_dpram->ep_ctrl[ep_num - 1].out;
         // Set buffer address in DPRAM
         _hw_buffer = _next_free_buffer;
         _next_free_buffer += packet_size;
@@ -52,36 +55,36 @@ usb_endpoint_rp2350::usb_endpoint_rp2350(usb_dcd_interface & dcd,
         _hw_buffer_size = packet_size;
         assert(_hw_buffer_size == 64);
     }
-    _buff_ctrl = (io_rw_32 *)&usb_dpram->ep_buf_ctrl + offset;
-    if (!is_IN()) _buff_ctrl++;
+    _buff_ctrl = is_IN() ? &usb_dpram->ep_buf_ctrl[ep_num].in
+                         : &usb_dpram->ep_buf_ctrl[ep_num].out;
 
     // Set endpoint control register
     if (_endp_ctrl) {
-        uint32_t reg = (uint32_t)_hw_buffer & 0xffff;
-        reg |= EP_CTRL_INTERRUPT_PER_BUFFER;
-        reg |= (uint32_t)descriptor.bmAttributes << EP_CTRL_BUFFER_TYPE_LSB;
-        reg |= EP_CTRL_ENABLE_BITS;
-        *_endp_ctrl = reg;
+        *_endp_ctrl = EP_CTRL_ENABLE_BITS
+                    | EP_CTRL_INTERRUPT_PER_BUFFER
+                    | ((uint32_t)descriptor.bmAttributes << EP_CTRL_BUFFER_TYPE_LSB)
+                    | ((uint32_t)_hw_buffer & 0xffff);
+        *_endp_ctrl &= ~EP_CTRL_ENABLE_BITS;
     }
 
     // Initial PID value
     _next_pid = 0;
 
     // Initialize bitmask (used for some registers)
-    _mask = 1 << offset;
+    _mask = 1u << offset;
     if (!is_IN()) _mask <<= 1;
 
     // Store this endpoint in lookup table
-    usb_dcd::inst()._endpoints[addr & 0x0f][addr >> 7] = this;
+    _dcd._endpoints[ep_num][addr >> 7] = this;
 }
 
 void usb_endpoint_rp2350::_process_buffer() {
     // Dispatch request according endpoint direction
     if (is_IN()) {
-        usb_dcd::inst().check_address();
-        handle_buffer_in(*_buff_ctrl & USB_BUF_CTRL_LEN_MASK);
+        _dcd.check_address();
+        handle_buffer_in((*_buff_ctrl) & USB_BUF_CTRL_LEN_MASK);
     } else {
-        handle_buffer_out(*_buff_ctrl & USB_BUF_CTRL_LEN_MASK);
+        handle_buffer_out((*_buff_ctrl) & USB_BUF_CTRL_LEN_MASK);
     }
 }
 
@@ -89,10 +92,20 @@ void usb_endpoint_rp2350::enable_endpoint(bool b) {
     TUPP_LOG(LOG_INFO, "Endpoint 0x%x enabled: %b", descriptor.bEndpointAddress, b);
     if (_endp_ctrl) {
         if (b) {
-            *_endp_ctrl |=  EP_CTRL_ENABLE_BITS;
+            *_endp_ctrl |= EP_CTRL_ENABLE_BITS;
         } else {
             *_endp_ctrl &= ~EP_CTRL_ENABLE_BITS;
         }
+    }
+}
+
+void usb_endpoint_rp2350::abort_transfer() {
+    if ((*_buff_ctrl) & USB_BUF_CTRL_AVAIL) {
+        usb_hw_set->abort = _mask;
+        while ((usb_hw->abort_done & _mask) == 0) { }
+        *_buff_ctrl = 0;
+        usb_hw_clear->abort_done = _mask;
+        usb_hw_clear->abort      = _mask;
     }
 }
 
@@ -118,17 +131,35 @@ void usb_endpoint_rp2350::send_stall(bool b) {
 }
 
 bool usb_endpoint_rp2350::is_stalled() const {
-    return *_buff_ctrl & USB_BUF_CTRL_STALL;
+    return ((*_buff_ctrl) & USB_BUF_CTRL_STALL) != 0;
 }
 
 void usb_endpoint_rp2350::trigger_transfer(uint16_t len) {
-    assert((*_buff_ctrl & USB_BUF_CTRL_AVAIL) == 0);
-    // Prepare buffer control value
-    uint32_t reg = len | USB_BUF_CTRL_AVAIL;
-    reg |= _next_pid ? USB_BUF_CTRL_DATA1_PID : USB_BUF_CTRL_DATA0_PID;
-    reg |= is_IN()   ? USB_BUF_CTRL_FULL : 0;
-    // Flip PID
+    assert(((*_buff_ctrl) & USB_BUF_CTRL_AVAIL) == 0);
+
+    // 1. Prepare buffer control value without USB_BUF_CTRL_AVAIL
+    uint32_t ctrl = len & USB_BUF_CTRL_LEN_MASK;
+    if (_next_pid) ctrl |= USB_BUF_CTRL_DATA1_PID;
+    if (is_IN())   ctrl |= USB_BUF_CTRL_FULL;
+    // Flip PID for next transfer
     _next_pid ^= 1;
-    // Write value to register
-    *_buff_ctrl = reg;
+
+    // 2. Write configuration bits to DPRAM first
+    *_buff_ctrl = ctrl;
+
+    // 3. Synchronize clk_sys -> clk_usb (48 MHz) clock domain crossing
+    //    Wait at least 3 USB clock cycles (~62.5 ns) before setting
+    //    AVAILABLE_0 so the SIE samples stable LENGTH/PID/FULL bits.
+    //    At 200 MHz sys_clk (5 ns/cycle), 16 NOPs = 80 ns (~3.8 USB cycles).
+    __asm volatile (
+        "nop \n nop \n nop \n nop \n"
+        "nop \n nop \n nop \n nop \n"
+        "nop \n nop \n nop \n nop \n"
+        "nop \n nop \n nop \n nop \n"
+        ::: "memory"
+    );
+
+    // 4. Now set USB_BUF_CTRL_AVAIL
+    ctrl |= USB_BUF_CTRL_AVAIL;
+    *_buff_ctrl = ctrl;
 }

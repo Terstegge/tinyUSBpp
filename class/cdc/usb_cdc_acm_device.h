@@ -47,7 +47,14 @@ public:
     uint16_t read(uint8_t *buf, uint16_t max_len);
 
     // Return the number of available characters to read
-    uint16_t available();
+    uint16_t available_read() {
+        return _received_data.available_get();
+    }
+
+    // Return the number of available characters to write
+    uint16_t available_write() {
+        return _data_to_transmit.available_put();
+    }
 
     // Write data to this device. The buffer and its size
     // are passed as parameters. The method returns the
@@ -65,9 +72,11 @@ public:
     std::function<void(uint16_t millis)>                break_handler;
     // Callback handler when data has been received
     std::function<void()> received_handler;
+    // Callback handler when data has been transmitted
+    std::function<void()> transmitted_handler;
 
     // Set the function name
-    inline void set_FunctionName(const char * n) {
+    void set_FunctionName(const char * n) {
         _assoc.set_FunctionName(n);
     }
 

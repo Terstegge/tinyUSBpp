@@ -113,6 +113,9 @@ usb_cdc_acm_device::usb_cdc_acm_device(
 
     _ep_data_in->data_handler = [&](uint8_t *, uint16_t) {
         _try_start_tx();
+        if (transmitted_handler) {
+            transmitted_handler();
+        }
     };
 
     // Handler for CDC ACM specific requests
@@ -201,17 +204,14 @@ uint16_t usb_cdc_acm_device::read(uint8_t *buf, uint16_t max_len) {
             break;
         }
     }
-    bool can_receive = (_received_data.available_get() < (2 * _ep_data_out->descriptor.wMaxPacketSize));
+    bool can_receive = (_received_data.available_put() >=
+                       (2 * _ep_data_out->descriptor.wMaxPacketSize));
     _controller.leave_critical();
 
     if (can_receive) {
         _ep_data_out->send_NAK(false);
     }
     return len;
-}
-
-uint16_t usb_cdc_acm_device::available() {
-    return _received_data.available_get();
 }
 
 uint32_t usb_cdc_acm_device::write(const uint8_t *buf, uint32_t len) {
@@ -237,7 +237,7 @@ bool usb_cdc_acm_device::notify_serial_state(const TUPP::CDC::bmUartState_t & st
         _controller.leave_critical();
         return false;
     }
-    _serial_state.wIndex      = _if_ctrl.descriptor.bInterfaceNumber;
+    _serial_state.wIndex = _if_ctrl.descriptor.bInterfaceNumber;
     _serial_state.bmUartState = state;
     // Send notification to host
     _ep_ctrl_in->start_transfer((uint8_t *)&_serial_state, sizeof(_serial_state));

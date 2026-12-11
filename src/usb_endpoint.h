@@ -64,7 +64,7 @@ public:
     }
 
     // Read-only version of our descriptor
-    const TUPP::endpoint_descriptor_t & descriptor;
+    const endpoint_descriptor_t & descriptor;
 
     // The data handler which is called when a transaction
     // to/from the host has finished.
@@ -84,6 +84,9 @@ public:
 
     // (De-)Activate this endpoint
     virtual void enable_endpoint(bool b) = 0;
+
+    // In usb_endpoint.h (public oder protected):
+    virtual void abort_transfer() = 0;
 
     // If parameter is true, reply with NAK from
     // next packet on, until this method is called

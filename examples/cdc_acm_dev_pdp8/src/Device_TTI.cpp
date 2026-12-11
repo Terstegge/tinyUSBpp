@@ -14,7 +14,7 @@ char Device_TTI::toUpper(char c) {
 }
 
 void Device_TTI::cycle() {
-    if (!FLAG && _acm.available()) {
+    if (!FLAG && _acm.available_read()) {
         FLAG = true;
         _acm.read(&c, 1);
         c = toUpper(c);

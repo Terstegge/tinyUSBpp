@@ -34,6 +34,7 @@ public:
     friend void USBCTRL_IRQ_Handler();
 
     void enable_endpoint(bool b) override;
+    void abort_transfer() override;
 
     void send_stall(bool b) override;
     bool is_stalled() const override;

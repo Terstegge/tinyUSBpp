@@ -133,15 +133,18 @@ void USBCTRL_IRQ_Handler(void) {
     }
     // Buffer status, one or more buffers have completed
     if (USBCTRL_REGS.INTS.BUFF_STATUS) {
-        uint32_t buffs = USBCTRL_REGS.BUFF_STATUS;
-        const auto & endpoints = usb_dcd::inst()._endpoints[0];
-        while (buffs) {
-            const uint32_t i = __builtin_ctz(buffs);
-            const uint32_t bit = 1u << i;
-            USBCTRL_REGS_CLR.BUFF_STATUS = bit;
-            buffs ^= bit;
-            auto ep = endpoints[i ^ 1];
-            if (ep) ep->_process_buffer();
+        const auto & endpoints = usb_dcd::inst()._endpoints;
+        while (uint32_t buffs = USBCTRL_REGS.BUFF_STATUS) {
+            while (buffs) {
+                const uint32_t i = __builtin_ctz(buffs);
+                const uint32_t bit = 1u << i;
+                // Clear bit
+                USBCTRL_REGS_CLR.BUFF_STATUS = bit;
+                buffs ^= bit;
+                // Call internal handler
+                auto ep = endpoints[i >> 1][!(i & 1)];
+                if (ep) ep->_process_buffer();
+            }
         }
     }
 }

@@ -19,9 +19,10 @@
 
 template<typename T, int SIZE>
 class fifo {
+    static_assert(SIZE > 0, "FIFO size must be greater than 0");
 public:
     fifo()
-    : _need_wrap(_buffer + SIZE),
+    : _need_wrap(_buffer + SIZE + 1),
       _get_ptr(_buffer),
       _put_ptr(_buffer) {}
 
@@ -29,9 +30,9 @@ public:
         if (_get_ptr == _put_ptr) {
             return false;
         }
-        T * nextget =  _get_ptr + 1;
+        T * nextget = _get_ptr + 1;
         if (nextget == _need_wrap) {
-            nextget =  _buffer;
+            nextget = _buffer;
         }
         data = *_get_ptr;
         _get_ptr = nextget;
@@ -39,29 +40,28 @@ public:
     }
 
     bool put(const T & data) {
-        T * nextput =  _put_ptr + 1;
-        if (nextput == _need_wrap){
-            nextput =  _buffer;
+        T * nextput = _put_ptr + 1;
+        if (nextput == _need_wrap) {
+            nextput = _buffer;
         }
         if (nextput == _get_ptr) {
             return false;
-        } else {
-            *_put_ptr = data;
-             _put_ptr = nextput;
         }
+        *_put_ptr = data;
+        _put_ptr  = nextput;
         return true;
     }
 
-    int available_get() volatile {
+    int available_get() const {
         int res = _put_ptr - _get_ptr;
         if (res < 0) {
-            res += SIZE;
+            res += (SIZE + 1);
         }
         return res;
     }
 
-    int available_put() volatile {
-        return SIZE - available_get() - 1;
+    int available_put() const {
+        return SIZE - available_get();
     }
 
     void clear() {
@@ -70,11 +70,10 @@ public:
     }
 
 private:
-
-    T   _buffer[SIZE] {};
-    T * _need_wrap;
-    T * _get_ptr;
-    T * _put_ptr;
+    T           _buffer[SIZE + 1] {};
+    T * const   _need_wrap;
+    T * volatile _get_ptr;
+    T * volatile _put_ptr;
 };
 
 #endif // TUPP_USB_FIFO_H
