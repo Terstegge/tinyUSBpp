@@ -55,12 +55,13 @@ void usb_endpoint::reset() {
     send_stall(false);
     send_NAK(false);
     _active = false;
+    _need_zlp = false;
     _next_pid = 1;
     _dcd.leave_critical();
     TUPP_LOG(LOG_DEBUG, "reset()");
 }
 
-void usb_endpoint::start_transfer(uint8_t * buffer, const uint16_t len) {
+void usb_endpoint::start_transfer(uint8_t * buffer, const uint16_t len, const bool send_zlp) {
     _dcd.enter_critical();
     assert(!_active) ;
     // Mark this endpoint as active
@@ -70,6 +71,8 @@ void usb_endpoint::start_transfer(uint8_t * buffer, const uint16_t len) {
     _data_len    = len;
     _current_ptr = buffer;
     _bytes_left  = len;
+    _need_zlp    = send_zlp && is_IN() && (len > 0) &&
+                   ((len % descriptor.wMaxPacketSize) == 0);
     // Trigger the transfer (in or out).
     // Limit size to max packet size.
     _current_len = len > descriptor.wMaxPacketSize ?
@@ -96,9 +99,16 @@ void usb_endpoint::handle_buffer_in(uint16_t) {
     }
     // Entering this method means that the hw controller
     // has sent a packet of data to the host.
-    // Check if we need to change the hw address
     // Check if the last packet has been sent
     if (!_bytes_left) {
+        // Send a terminating Zero-Length Packet if required
+        if (_need_zlp) {
+            _need_zlp = false;
+            _current_len = 0;
+            trigger_transfer(0);
+            _dcd.leave_critical();
+            return;
+        }
         // Call user handler which will report the
         // complete data which was sent to the host.
         _active = false;

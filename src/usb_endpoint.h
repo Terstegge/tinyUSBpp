@@ -80,7 +80,10 @@ public:
     void reset();
 
     // Start a transfer on this endpoint (data stage).
-    void start_transfer(uint8_t * buffer, uint16_t len);
+    // If send_zlp is true on an IN endpoint and len is a non-zero
+    // multiple of wMaxPacketSize, a terminating Zero-Length Packet
+    // will be sent automatically after the last data packet.
+    void start_transfer(uint8_t * buffer, uint16_t len, bool send_zlp = false);
 
     // (De-)Activate this endpoint
     virtual void enable_endpoint(bool b) = 0;
@@ -124,6 +127,7 @@ protected:
     uint8_t *       _current_ptr {};
     uint16_t        _current_len {};
     uint16_t        _bytes_left {};
+    bool            _need_zlp {false};
 
     volatile bool   _active {false};
 
